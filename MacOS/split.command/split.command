@@ -224,7 +224,16 @@ JOBS_STYLE_APPLIED
     if ! (umask 077; {
         printf '#!/bin/sh\n'
         printf '[ -t 0 ] && [ "$(tty)" = '\''%s'\'' ] || { printf '\''请在原终端运行恢复入口。\\n'\'' >&2; exit 1; }\n' "$jobs_style_tty"
-        printf 'printf '\''本操作会覆盖此终端当前配色。确认恢复脚本启动前的配色，请输入 YES：'\'' >&2\n'
+        cat <<'JOBS_TERMINAL_STYLE_CONFIRM'
+jobs_restore_prompt='本操作会覆盖此终端当前配色。确认恢复脚本启动前的配色，请输入全大写 YES（区分大小写）：'
+if [ -t 2 ] && [ -z "${NO_COLOR+x}" ] && [ -n "${TERM:-}" ] && [ "$TERM" != dumb ] &&
+   [ "${PLAIN_OUTPUT:-0}" != 1 ] && [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ] &&
+   ! env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'; then
+    printf '\033[1;31m%s\033[0m' "$jobs_restore_prompt" >&2
+else
+    printf '%s' "$jobs_restore_prompt" >&2
+fi
+JOBS_TERMINAL_STYLE_CONFIRM
         printf 'IFS= read -r jobs_restore_choice\n[ "$jobs_restore_choice" = YES ] || exit 1\n'
         printf 'printf '\''%%s\\033[0m'\'' '\''%s'\'' > /dev/tty\n' "$jobs_style_saved"
     } > "$jobs_style_recovery"); then
@@ -331,181 +340,31 @@ jobs_terminal_style_bootstrap() {
 jobs_terminal_style_bootstrap "$0" "$@"
 # <<< Jobs terminal style protection v1 <<<
 
-# JOBS_INPUT_CHOICE_STYLE_BEGIN
-# 只展示提示选项；不读取答案、不改变默认值、返回码或业务环境。
+# 只在能够显示样式的真实终端使用提示色。
 jobs_prompt_color_ready() {
   [ -z "${NO_COLOR+x}" ] && [ -n "${TERM:-}" ] && [ "${TERM:-}" != dumb ] &&
-    [ "${PLAIN_OUTPUT:-0}" != 1 ] && [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ]
+    [ "${PLAIN_OUTPUT:-0}" != 1 ] && [ "${IS_SOURCETREE_RUNTIME:-0}" != 1 ] &&
+    ! env | LC_ALL=C grep -qiE '^(SOURCETREE|SOURCE_TREE)'
 }
-# 原生 awk 分段着色；任意/非空输入优先，括号内外沿用同一个选项。
-jobs_prompt_format() {
-  /usr/bin/awk -v color="${1:-0}" -v lines="${2:-0}" -v keep="${3:-0}" '
-    function typedEnter(value, start, prefix) {
-      prefix = substr(value, 1, start - 1)
-      gsub(/[“”‘’「」『』"]/, "", prefix)
-      gsub(sprintf("%c", 39), "", prefix)
-      if (prefix ~ /(空格|[Ss][Pp][Aa][Cc][Ee])[[:space:]]*(后|再|并|[Tt][Hh][Ee][Nn])?[[:space:]]*$/) return 1
-      return prefix ~ /(输入|键入|填写|[Tt]ype)[^；;|]*[[:alnum:]_+-]+[[:space:]]*(后|再|并)?[[:space:]]*$/
-    }
-    function greenPosition(value, token, start) {
-      if (match(value, /(直接|仅|只需|只|按下|按)?[[:space:]]*(回车|回車)/)) {
-        start = RSTART
-        return typedEnter(value, start) ? 0 : start
-      }
-      if (!match(value, /(^|[^[:alnum:]_])([Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn])([^[:alnum:]_]|$)/)) return 0
-      start = RSTART
-      token = substr(value, RSTART, RLENGTH)
-      match(token, /[Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn]/)
-      start += RSTART - 1
-      return typedEnter(value, start) ? 0 : start
-    }
-    function segment(value, inherited, start, kind, prefix, body, red, green, connector, left, right, splitAt) {
-      if (value == "") return value
-      kind = inherited
-      start = 1
-      if (!kind) {
-        if (match(value, /(输入)?(任意|任何)(非空)?(字符|内容|输入|键)|非空(字符|内容|输入)?|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key/)) {
-          red = RSTART
-        }
-        green = greenPosition(value)
-        if (red && green && green < red) {
-          left = substr(value, 1, red - 1)
-          right = substr(value, red)
-          connector = ""
-          if (match(left, /(或者|或)[[:space:]]*$/)) {
-            connector = substr(left, RSTART)
-            left = substr(left, 1, RSTART - 1)
-          }
-          return segment(left, 0) connector segment(right, 31)
-        }
-        if (red && green && red < green && match(value, /或[[:space:]]*(直接|仅|只需|只|按下|按)?(回车|回車)/)) {
-          splitAt = RSTART
-          return segment(substr(value, 1, splitAt - 1), 31) "或" segment(substr(value, splitAt + length("或")), 0)
-        }
-        if (red) {
-          kind = 31
-          start = red
-        } else if (green) {
-          kind = 32
-          start = green
-        }
-      }
-      if (!kind || !color) return value
-      prefix = substr(value, 1, start - 1)
-      body = substr(value, start)
-      return prefix esc "[1;" kind "m" body esc "[0m"
-    }
-    function render(value, output, part, boundary, inherited, kind, consumed, depth, original) {
-      original = value
-      gsub(esc "\\[[0-9;]*m", "", value)
-      if (color && keep && !greenPosition(value) && value !~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) return original
-      output = ""
-      inherited = 0
-      depth = 0
-      while (match(value, /[；;\/|，,、？?：:=＝（）()\[\]【】]/)) {
-        part = substr(value, 1, RSTART - 1)
-        boundary = substr(value, RSTART, RLENGTH)
-        consumed = RSTART + RLENGTH
-        output = output segment(part, inherited) boundary
-        if (boundary ~ /[（(\[【]/) {
-          depth++
-          if (part ~ /(任意|任何|非空|其它输入|其他输入|[Tt]ype (anything|any[^ ]*)|[Pp]ress any key)/) inherited = 31
-          else if (greenPosition(part)) inherited = 32
-        } else if (boundary ~ /[）)\]】]/) {
-          if (depth) depth--
-        } else if (boundary ~ /[：:=＝]/) {
-          if (!inherited) {
-            if (part ~ /(任意|任何|非空|其它输入|其他输入)/) inherited = 31
-            else if (greenPosition(part)) inherited = 32
-          }
-        } else if (!depth) inherited = 0
-        value = substr(value, consumed)
-      }
-      return output segment(value, inherited)
-    }
-    BEGIN { esc = sprintf("%c", 27); first = 1 }
-    {
-      if (lines == 2) {
-        if (!first) printf "%s\n", render(pending)
-        pending = $0
-        first = 0
-        next
-      }
-      if (!lines && !first) printf "\n"
-      printf "%s", render($0)
-      if (lines) printf "\n"
-      first = 0
-    }
-    END {
-      if (lines == 2 && !first) {
-        sub(sprintf("%c", 1) "$", "", pending)
-        printf "%s", render(pending)
-      }
-    }
-  '
-}
-# read 的命令替换会使 stdout 成为管道，按输入与提示所在 stderr 判断终端。
-jobs_prompt_render() {
-  local jobs_prompt_color=0
-  if [ -t 0 ] && [ -t 2 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  printf "%s" "$1" | jobs_prompt_format "$jobs_prompt_color" 0
-}
-# 仅放在显示链末端；tee 在此函数之前接收纯文本，不把 ANSI 写入日志。
-jobs_prompt_stream() {
-  local jobs_prompt_color=0
-  if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  jobs_prompt_format "$jobs_prompt_color" 1 1
-}
-# 显示管道保留原末尾换行；只删除本轮追加的最后一个结束标记。
-jobs_prompt_filter() {
-  local jobs_prompt_color=0
-  if [ -t 1 ] && jobs_prompt_color_ready; then jobs_prompt_color=1; fi
-  { /bin/cat; printf '\001'; } | jobs_prompt_format "$jobs_prompt_color" 2 1
-}
-# 仅包装原 printf/echo/print 展示，原参数、尾换行与显示命令退出码保持不变。
-jobs_prompt_output() {
-  local jobs_prompt_status=0 jobs_prompt_stderr=0 jobs_prompt_arg="" jobs_prompt_previous=""
-  if [ "${1:-}" = print ]; then
-    for jobs_prompt_arg in "$@"; do
-      case "$jobs_prompt_arg" in -?*u2*|-u2) jobs_prompt_stderr=1 ;; esac
-      if [ "$jobs_prompt_previous" = -u ] && [ "$jobs_prompt_arg" = 2 ]; then jobs_prompt_stderr=1; fi
-      jobs_prompt_previous="$jobs_prompt_arg"
-      [ "$jobs_prompt_arg" != -- ] || break
-    done
-  fi
-  if [ -n "${ZSH_VERSION:-}" ]; then
-    if [ "$jobs_prompt_stderr" = 1 ]; then
-      "$@" 2>&1 | jobs_prompt_filter >&2
-      jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
-    else
-      "$@" | jobs_prompt_filter
-      jobs_prompt_status=$(( ${pipestatus[1]} != 0 ? ${pipestatus[1]} : ${pipestatus[2]} ))
-    fi
-  elif [ -n "${BASH_VERSION:-}" ]; then
-    "$@" | jobs_prompt_filter
-    jobs_prompt_status=$(( ${PIPESTATUS[0]} != 0 ? ${PIPESTATUS[0]} : ${PIPESTATUS[1]} ))
+# 在原 stdout 通道显示提示，保留末尾换行与日志语义。
+write_prompt() {
+  local text="$1"
+  if [[ -t 0 && -t 1 ]] && jobs_prompt_color_ready; then
+    printf '\033[1;31m%s\033[0m' "$text"
   else
-    "$@" | jobs_prompt_filter
-    jobs_prompt_status=$?
+    printf '%s' "$text"
   fi
-  return "$jobs_prompt_status"
+  [[ "${2:-}" != line ]] || printf '\n'
 }
-# 仅替换日志 primitive 的 tee：磁盘同步追加纯文，终端保留非选项原色。
-jobs_prompt_tee() {
-  local jobs_prompt_log="$1" jobs_prompt_line="" jobs_prompt_newline=0
-  while :; do
-    jobs_prompt_line=""
-    if IFS= read -r jobs_prompt_line; then jobs_prompt_newline=1; else jobs_prompt_newline=0; [ -n "$jobs_prompt_line" ] || break; fi
-    if [ "$jobs_prompt_newline" = 1 ]; then
-      { printf '%s\n' "$jobs_prompt_line"; printf '\001'; } | jobs_prompt_format 0 2 >> "$jobs_prompt_log" || return $?
-      printf '%s\n' "$jobs_prompt_line" | jobs_prompt_filter || return $?
-    else
-      { printf '%s' "$jobs_prompt_line"; printf '\001'; } | jobs_prompt_format 0 2 >> "$jobs_prompt_log" || return $?
-      printf '%s' "$jobs_prompt_line" | jobs_prompt_filter || return $?
-    fi
-  done
+# fzf 通过终端显示搜索提示，选择结果仍走 stdout。
+jobs_fzf_prompt_style() {
+  if [ -t 2 ] && jobs_prompt_color_ready; then
+    printf '%s' '--color=prompt:1:bold'
+  else
+    printf '%s' '--no-color'
+  fi
 }
-# JOBS_INPUT_CHOICE_STYLE_END
+
 
 SCRIPT_VERSION="2026.10.28"
 SCRIPT_SOURCE_PATH="$0"
@@ -536,7 +395,7 @@ prepare_display() {
 # 按终端能力显示自述，日志始终保留可搜索的纯文本。
 print_styled() {
   local style="$1" message="$2"
-  if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != dumb && -z "${NO_COLOR+x}" ]]; then
+  if [[ -t 1 ]] && jobs_prompt_color_ready; then
     printf '\033[%sm%s\033[0m\n' "$style" "$message"
   else
     printf '%s\n' "$message"
@@ -545,7 +404,11 @@ print_styled() {
 # 同步显示业务信息和纯文本日志。
 log() {
   local message="$1"
-  print_styled "${2:-0}" "$message"
+  if [[ "${2:-0}" == prompt ]]; then
+    write_prompt "$message" line
+  else
+    print_styled "${2:-0}" "$message"
+  fi
   [[ "${LOG_READY:-0}" != 1 ]] || printf '%s\n' "$message" >> "$LOG_FILE"
 }
 # 以信息级别记录当前处理状态。
@@ -572,14 +435,14 @@ show_script_intro_and_wait() {
   print_styled '0;34' '1、拖入单文件或目录，或用一个位置参数指定；目录模式不递归子目录。'
   print_styled '0;34' '2、分卷上限：50 MiB、100 MiB、1900 MiB 或自定义 MiB。'
   print_styled '0;34' '3、先在独占临时目录生成分卷，大小和 SHA-256 校验成功后发布。'
-  jobs_prompt_output print_styled '0;34' '4、已有分卷目录不覆盖；删除源文件必须精确输入 YES，回车保留。'
+  print_styled '0;34' '4、已有分卷目录不覆盖；删除源文件必须精确输入 YES，回车保留。'
   print_styled '0;34' '5、仅检查系统工具与 fzf，不安装或升级软件，不修改 Shell 配置。'
   print_styled '0;34' "日志：${LOG_FILE}；Ctrl+C 可取消。"
   if [[ ! -t 0 ]]; then
     print_styled '1;31' '✖ 缺少可交互输入，请在终端中运行。'
     exit 1
   fi
-  jobs_prompt_output printf '➤ 按 [Enter] 继续，或 Ctrl+C 退出：'
+  write_prompt '➤ 按 [Enter] 继续，或 Ctrl+C 退出：'
   IFS= read -r REPLY || exit 1
 }
 # 确认后初始化运行选项、相对定位和日志。
@@ -656,7 +519,7 @@ choose_target_directory() {
     if (( $# == 1 )); then
       input="$1"
     else
-      jobs_prompt_output log "➤ 拖入单文件或目录；直接回车使用：$SCRIPT_DIR"
+      log "➤ 拖入单文件或目录；直接回车使用：$SCRIPT_DIR" prompt
       IFS= read -r input || return 1
     fi
     if normalize_target_input "$input"; then
@@ -693,7 +556,7 @@ parse_fzf_output() {
 set_custom_limit() {
   local custom_mb='' answer='' bytes=''
   while true; do
-    jobs_prompt_output log '➤ 输入自定义上限（MiB，可带小数）；直接回车返回标准选择：'
+    log '➤ 输入自定义上限（MiB，可带小数）；直接回车返回标准选择：' prompt
     IFS= read -r custom_mb || return 2
     [[ -n "$custom_mb" ]] || return 3
     if [[ ! "$custom_mb" =~ '^[0-9]+([.][0-9]+)?$' ]]; then
@@ -705,7 +568,7 @@ set_custom_limit() {
       warn_echo '上限必须至少为 1 字节，且不能超过可精确表示的范围。'
       continue
     fi
-    jobs_prompt_output log "➤ 分卷上限：${custom_mb} MiB（${bytes} 字节）；回车确认，任意字符重新输入："
+    log "➤ 分卷上限：${custom_mb} MiB（${bytes} 字节）；回车确认，任意字符重新输入：" prompt
     IFS= read -r answer || return 2
     if [[ -z "$answer" ]]; then
       MAX_CHUNK_BYTES="$bytes"
@@ -722,7 +585,7 @@ choose_split_standard() {
     output="$(printf '%s\n' '50MiB|50 MiB（默认）' '100MiB|100 MiB' '1900MiB|1900 MiB' 'CUSTOM|自定义 MiB' | \
       FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --query="$STANDARD_QUERY" \
         --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
-        --header='Enter 确认；Esc 取消' --footer='Enter 确认；Esc 取消' --prompt='分卷上限 > ')" || selection_rc=$?
+        --header='Enter 确认；Esc 取消' --footer='Enter 确认；Esc 取消' --prompt='分卷上限 > ' "$(jobs_fzf_prompt_style)")" || selection_rc=$?
     parse_fzf_output "$output"
     STANDARD_QUERY="${FZF_LINES[1]:-}"
     if (( selection_rc == 130 || selection_rc == 1 )); then
@@ -783,7 +646,7 @@ select_empty_files_action() {
     FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi --print-query --expect=left \
       --height=12 --layout=reverse --border --delimiter='|' --with-nth=2 \
       --header='没有符合条件的文件；← 返回标准；Enter 确认；Esc 取消' \
-      --footer='← 返回标准；Enter 确认；Esc 取消' --prompt='无待拆分文件 > ')" || selection_rc=$?
+      --footer='← 返回标准；Enter 确认；Esc 取消' --prompt='无待拆分文件 > ' "$(jobs_fzf_prompt_style)")" || selection_rc=$?
   parse_fzf_output "$output"
   [[ "${FZF_LINES[2]:-}" == left ]] && return 3
   (( selection_rc == 130 || selection_rc == 1 )) && return 2
@@ -806,7 +669,7 @@ select_large_files() {
   local hints='Enter 勾选/取消；Space 确认；Ctrl+A 全选；Ctrl+D 清空；← 返回标准；Esc 取消'
   output="$(printf '%s\n' "${rows[@]}" | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf \
     --multi --print-query --expect=left --query="$FILE_QUERY" --height=80% --layout=reverse --border \
-    --delimiter=$'\t' --with-nth=2.. --header="$hints" --footer="$hints" --prompt='待拆分文件 > ' \
+    --delimiter=$'\t' --with-nth=2.. --header="$hints" --footer="$hints" --prompt='待拆分文件 > ' "$(jobs_fzf_prompt_style)" \
     --bind='enter:toggle,ctrl-a:select-all,ctrl-d:deselect-all,space:transform:if [ "${FZF_SELECT_COUNT:-0}" -gt 0 ]; then echo accept; else echo abort; fi')" || selection_rc=$?
   parse_fzf_output "$output"
   FILE_QUERY="${FZF_LINES[1]:-}"
@@ -844,9 +707,9 @@ stream_parts() {
 confirm_delete_source() {
   local source_file="$1" expected_hash="$2" expected_identity="${3:-}" answer='' current_hash='' current_identity=''
   log "➤ 是否删除源文件：$source_file"
-  jobs_prompt_output log '危险操作：只有输入 YES 后回车才删除；直接回车、其它输入或输入结束均保留。'
+  log '危险操作：请输入全大写 YES 后回车删除（区分大小写）；直接回车、其它输入或输入结束均保留。' prompt
   IFS= read -r answer || answer=''
-  if [[ "$answer" != YES ]]; then
+  if [ "$answer" != YES ]; then
     info_echo "已保留源文件：$source_file"
     return 0
   fi

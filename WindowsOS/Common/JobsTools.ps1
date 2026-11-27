@@ -1,64 +1,50 @@
 ﻿# Jobs Windows 工具公共函数；仅供各入口加载，不自动执行业务。
 
-# Jobs enter-choice emphasis is display-only; input and business decisions stay with callers.
-function Test-JobsEnterChoiceColor {
-    if ((Test-Path Env:NO_COLOR) -or $env:TERM -ieq 'dumb' -or $env:PLAIN_OUTPUT -eq '1') { return $false }
+# 确认提示只在实际交互终端着色。
+function Test-JobsPromptColor {
+    if ($null -ne [Environment]::GetEnvironmentVariable('NO_COLOR', 'Process') -or
+        $env:TERM -ieq 'dumb' -or $env:PLAIN_OUTPUT -eq '1' -or $env:IS_SOURCETREE_RUNTIME -eq '1') { return $false }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -and
+        [string]::IsNullOrEmpty($env:TERM)) { return $false }
     $consoleType = [Console]
     if ($null -eq $consoleType.GetProperty('IsInputRedirected') -or $null -eq $consoleType.GetProperty('IsOutputRedirected')) { return $false }
-    return ($Host.Name -ceq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected)
-}
-# Older hosts keep native colors without sending unsupported bold escape sequences.
-function Test-JobsEnterChoiceBold {
-    $property = $Host.UI.PSObject.Properties['SupportsVirtualTerminal']
-    return ($null -ne $property -and [bool]$property.Value)
-}
-# Separate ordinary question text from Enter and arbitrary-input options without changing words.
-function Get-JobsEnterChoiceParts {
-    param([string]$Text)
-    $red = '(?:(?:\u8f93\u5165)?(?:\u4efb\u610f(?:\u975e\u7a7a)?(?:\u5b57\u7b26|\u5185\u5bb9|\u6587\u5b57|\u8f93\u5165)?|\u975e\u7a7a(?:\u8f93\u5165|\u5b57\u7b26|\u5185\u5bb9)?|(?:\u5176\u5b83|\u5176\u4ed6)(?:\u975e\u7a7a)?(?:\u8f93\u5165|\u5185\u5bb9|\u5b57\u7b26)?))|(?:any\s+(?:(?:other|non[- ]empty)\s+)?(?:input|text|characters?)|non[- ]empty\s+input)'
-    $green = '(?:(?:\u76f4\u63a5|\u53ea\u9700|\u4ec5(?:\u9700)?|\u6309(?:\u4e0b)?|\u7a7a)?\s*\u56de\u8f66|(?:press\s+)?\bEnter\b(?!\s+(?:YES|REPAIR|CLEAN|CONTINUE)\b))'
-    $pattern = '(?is)(?<red>(?:' + $red + ')[^;\uFF1B\r\n]*?(?=[;\uFF1B\r\n]|\z))|(?<green>(?:' + $green + ')[^;\uFF1B\r\n]*?(?=(?:' + $red + ')|[;\uFF1B\r\n]|\z))'
-    $offset = 0
-    foreach ($match in [regex]::Matches($Text, $pattern)) {
-        if ($match.Index -gt $offset) { [pscustomobject]@{ Text = $Text.Substring($offset, $match.Index - $offset); Color = '' } }
-        $prefix = [regex]::Split($Text.Substring(0, $match.Index), '[;\uFF1B\r\n]')[-1]
-        $typed = $prefix -match '(?i)(?:\u8f93\u5165|\u952e\u5165|type|enter)\s*(?:\u5927\u5199\s*)?(?:YES|REPAIR|CLEAN|CONTINUE)\b|\u7cbe\u786e\u8f93\u5165|\u8f93\u5165[^;\uFF1B\r\n]*[\u540e\u518d]\s*$'
-        $color = if ($match.Groups['red'].Success) { 'Red' } elseif ($typed) { '' } else { 'Green' }
-        [pscustomobject]@{ Text = $match.Value; Color = $color }
-        $offset = $match.Index + $match.Length
+    if ($Host.Name -cne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+    foreach ($name in [Environment]::GetEnvironmentVariables('Process').Keys) {
+        if ($name -match '^(SOURCETREE|SOURCE_TREE)') { return $false }
     }
-    if ($offset -lt $Text.Length) { [pscustomobject]@{ Text = $Text.Substring($offset); Color = '' } }
+    return $true
 }
-# Native host text remains plain in information streams and logs; bold control is console-only.
-function Write-JobsEnterChoiceText {
-    [CmdletBinding()]
-    param([Parameter(Position=0)][AllowNull()][object]$Object, [switch]$NoNewline, [ConsoleColor]$ForegroundColor, [ConsoleColor]$BackgroundColor, [object]$Separator = ' ')
-    $text = if ($Object -is [array]) { $Object -join [string]$Separator } else { [string]$Object }
-    if (-not (Test-JobsEnterChoiceColor)) {
-        Write-Host $Object -NoNewline:$NoNewline -Separator $Separator
+# 在读取前恢复样式；旧控制台通过原生红色安全降级。
+function Write-JobsPrompt {
+    param([string]$Text)
+    if (-not (Test-JobsPromptColor)) {
+        [Console]::Write($Text)
         return
     }
-    $normal = @{}
-    if ($PSBoundParameters.ContainsKey('ForegroundColor')) { $normal.ForegroundColor = $ForegroundColor }
-    if ($PSBoundParameters.ContainsKey('BackgroundColor')) { $normal.BackgroundColor = $BackgroundColor }
-    foreach ($part in @(Get-JobsEnterChoiceParts $text)) {
-        if (-not $part.Color) { Write-Host $part.Text -NoNewline @normal; continue }
-        $bold = Test-JobsEnterChoiceBold
-        if ($bold) { [Console]::Write(([string][char]27) + '[1m') }
-        try { Write-Host $part.Text -ForegroundColor $part.Color -NoNewline }
-        finally { if ($bold) { [Console]::Write(([string][char]27) + '[0m') } }
+    $virtualTerminal = $Host.UI.PSObject.Properties['SupportsVirtualTerminal']
+    if ($null -ne $virtualTerminal -and $virtualTerminal.Value) {
+        $escape = [string][char]27
+        [Console]::Write($escape + '[1;31m')
+        try { [Console]::Write($Text) }
+        finally { [Console]::Write($escape + '[0m') }
+    } else {
+        Write-Host $Text -ForegroundColor Red -NoNewline
     }
-    if (-not $NoNewline) { Write-Host }
 }
-# Delegate the original reader, including secure input and EOF behavior, after prompt display.
-function Read-JobsEnterChoiceHost {
-    [CmdletBinding()]
-    param([Parameter(Position=0)][string]$Prompt, [switch]$AsSecureString, [switch]$MaskInput)
-    if ($AsSecureString -or $MaskInput -or -not (Test-JobsEnterChoiceColor) -or @((Get-JobsEnterChoiceParts $Prompt) | Where-Object { $_.Color }).Count -eq 0) {
-        return (Read-Host @PSBoundParameters)
+
+# 只在双击入口连接真实控制台时显示退出提示。
+function Wait-JobsConsoleExit {
+    if ($Host.Name -cne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or
+        $env:CI -or $env:IS_SOURCETREE_RUNTIME -eq '1') { return }
+    foreach ($name in [Environment]::GetEnvironmentVariables('Process').Keys) {
+        if ($name -match '^(SOURCETREE|SOURCE_TREE)') { return }
     }
-    Write-JobsEnterChoiceText ($Prompt + ': ') -NoNewline
-    return (Read-Host)
+    try {
+        Write-JobsPrompt '按任意键关闭窗口。'
+        $null = [Console]::ReadKey($true)
+        [Console]::WriteLine()
+    } catch [InvalidOperationException] { }
+    catch [IO.IOException] { }
 }
 
 Set-StrictMode -Version 2.0
@@ -66,13 +52,14 @@ $ErrorActionPreference = 'Stop'
 $script:JobsLog = $null
 function Read-JobsText([string]$Prompt, [string]$Default = '') {
     if ([Console]::IsInputRedirected) { throw '需要交互终端；输入重定向或 EOF 时停止。只读检查请传 -Check。' }
-    $answer = Read-JobsEnterChoiceHost $Prompt
+    Write-JobsPrompt ($Prompt + ': ')
+    $answer = Read-Host
     if ($null -eq $answer) { throw '输入已结束。' }
     if ($answer -eq '' -and $Default -ne '') { return $Default }
     return $answer
 }
 function Confirm-JobsChange([string]$Message) {
-    if ((Read-JobsText "$Message；精确输入 YES 执行，其它输入取消") -cne 'YES') { throw '用户取消，未执行该变更。' }
+    if ((Read-JobsText "$Message；输入全大写 YES 执行（区分大小写），其它输入取消") -cne 'YES') { throw '用户取消，未执行该变更。' }
 }
 function Write-JobsLog([string]$Message) {
     Write-Host $Message
@@ -197,7 +184,7 @@ function Invoke-JobsTimestamp {
 }
 function Invoke-JobsDecode {
     $value=Read-JobsText '输入 URL 编码文本'
-    if ((Read-JobsText '把 + 解析为空格？输入 YES，其它保留') -ceq 'YES') { $value=$value.Replace('+',' ') }
+    if ((Read-JobsText '把 + 解析为空格？输入全大写 YES（区分大小写），其它保留') -ceq 'YES') { $value=$value.Replace('+',' ') }
     $decoded=[Uri]::UnescapeDataString($value); Write-Host $decoded
     if (Get-Command Set-Clipboard -ErrorAction SilentlyContinue) { Set-Clipboard -Value $decoded }
 }
@@ -257,7 +244,7 @@ function Invoke-JobsSplit {
     if (Test-Path -LiteralPath $output) { throw '分卷输出目录必须不存在，避免混入旧卷。' }
     $mb=Read-JobsText '每卷 MiB（1 至 2048）' '100';$size=0
     if (![int]::TryParse($mb,[ref]$size) -or $size -lt 1 -or $size -gt 2048) { throw '无效分卷大小。' }
-    $compress=(Read-JobsText '输入 gzip 压缩后分卷；回车直接分卷') -ceq 'gzip'
+    $compress=(Read-JobsText '输入全小写 gzip（区分大小写）压缩后分卷；回车直接分卷') -ceq 'gzip'
     Confirm-JobsChange "读取 $source 并创建 $output；保留源文件"
     New-Item -ItemType Directory -Path $output | Out-Null
     $payload=$source;$temporary=$null
@@ -372,7 +359,7 @@ function Invoke-JobsCaddy {
     Confirm-JobsChange "创建 Caddy 配置，HTTP 127.0.0.1:8089 / 域名 $domain 反代至 127.0.0.1:$port"
     Write-JobsUtf8 $file ("{`n    admin 127.0.0.1:20219`n    auto_https off`n}`nhttp://${domain}:8089 {`n    bind 127.0.0.1`n    reverse_proxy 127.0.0.1:$port`n}`n")
     Invoke-JobsNative $caddy @('validate','--config',$file,'--adapter','caddyfile')
-    if((Read-JobsText '写入 Windows hosts？需要管理员终端，YES 写入；其它跳过') -ceq 'YES'){
+    if((Read-JobsText '写入 Windows hosts？需要管理员终端，输入全大写 YES 写入（区分大小写）；其它跳过') -ceq 'YES'){
         $backup=Backup-JobsFile $hostsPath;$before=[IO.File]::ReadAllText($hostsPath);$line="127.0.0.1 $domain # JobsCommandOthers.Caddy"
         if($before -notmatch "(?m)^127\.0\.0\.1\s+$([regex]::Escape($domain))\s"){
             [IO.File]::AppendAllText($hostsPath,"`r`n$line`r`n",(New-Object Text.UTF8Encoding($false)))

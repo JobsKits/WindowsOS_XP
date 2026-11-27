@@ -4,7 +4,7 @@ Jobs 当前仓库 Release 下载器；Windows 10+ / PowerShell 5.1+。
 仅下载本脚本所属的 GitHub 仓库；确认后才创建 Releases 与本地排除规则。
 #>
 [CmdletBinding()]
-param([switch]$Help, [switch]$List)
+param([switch]$Help, [switch]$List, [switch]$PauseOnExit)
 
 $script:Repository = 'WindowsOS_XP'
 $script:Owner = 'JobsKits'
@@ -12,13 +12,57 @@ $script:RepositoryRoot = $null
 $script:LogFile = $null
 $script:Git = $null
 $script:Fzf = $null
-$script:ColorState = $null
 $script:OriginalTls = $null
 $script:WrittenTls = $null
 $script:Downloaded = 0
 $script:Skipped = 0
 $script:NotStartedBatches = 0
 $script:Pending = 0
+# 确认提示只在实际交互终端着色。
+function Test-JobsPromptColor {
+    if ($null -ne [Environment]::GetEnvironmentVariable('NO_COLOR', 'Process') -or
+        $env:TERM -ieq 'dumb' -or $env:PLAIN_OUTPUT -eq '1' -or $env:IS_SOURCETREE_RUNTIME -eq '1') { return $false }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -and
+        [string]::IsNullOrEmpty($env:TERM)) { return $false }
+    $consoleType = [Console]
+    if ($null -eq $consoleType.GetProperty('IsInputRedirected') -or $null -eq $consoleType.GetProperty('IsOutputRedirected')) { return $false }
+    if ($Host.Name -cne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+    foreach ($name in [Environment]::GetEnvironmentVariables('Process').Keys) {
+        if ($name -match '^(SOURCETREE|SOURCE_TREE)') { return $false }
+    }
+    return $true
+}
+# 在读取前恢复样式；旧控制台通过原生红色安全降级。
+function Write-JobsPrompt {
+    param([string]$Text)
+    if (-not (Test-JobsPromptColor)) {
+        [Console]::Write($Text)
+        return
+    }
+    $virtualTerminal = $Host.UI.PSObject.Properties['SupportsVirtualTerminal']
+    if ($null -ne $virtualTerminal -and $virtualTerminal.Value) {
+        $escape = [string][char]27
+        [Console]::Write($escape + '[1;31m')
+        try { [Console]::Write($Text) }
+        finally { [Console]::Write($escape + '[0m') }
+    } else {
+        Write-Host $Text -ForegroundColor Red -NoNewline
+    }
+}
+# 只在双击入口连接真实控制台时显示退出提示。
+function Wait-JobsConsoleExit {
+    if ($Host.Name -cne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or
+        $env:CI -or $env:IS_SOURCETREE_RUNTIME -eq '1') { return }
+    foreach ($name in [Environment]::GetEnvironmentVariables('Process').Keys) {
+        if ($name -match '^(SOURCETREE|SOURCE_TREE)') { return }
+    }
+    try {
+        Write-JobsPrompt '按任意键关闭窗口。'
+        $null = [Console]::ReadKey($true)
+        [Console]::WriteLine()
+    } catch [InvalidOperationException] { }
+    catch [IO.IOException] { }
+}
 # 从 JSON 对象安全读取可选字段。
 function Get-ReleaseField($Object, [string]$Name) {
     $property = $Object.PSObject.Properties[$Name]
@@ -27,29 +71,9 @@ function Get-ReleaseField($Object, [string]$Name) {
 }
 # 日志始终以纯文本写入临时目录，颜色仅用于实际交互终端。
 function Write-ReleaseLog([string]$Message, [ConsoleColor]$Color = 'Gray') {
-    if ($script:ColorState) { Write-Host $Message -ForegroundColor $Color }
-    else { Write-Host $Message }
+    if (Test-JobsPromptColor) { Write-Host $Message -ForegroundColor $Color }
+    else { [Console]::WriteLine($Message) }
     if ($script:LogFile) { Add-Content -LiteralPath $script:LogFile -Value $Message -Encoding UTF8 }
-}
-# 在原生 Windows 控制台保存本次颜色，无法可靠操作时使用纯文本。
-function Initialize-ReleaseDisplay {
-    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
-        (Test-Path Env:NO_COLOR) -or $env:TERM -eq 'dumb' -or $Host.Name -ne 'ConsoleHost' -or
-        [Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return }
-    try {
-        $script:ColorState = @{ Foreground = $Host.UI.RawUI.ForegroundColor; Background = $Host.UI.RawUI.BackgroundColor }
-        $Host.UI.RawUI.BackgroundColor = 'Black'
-        $Host.UI.RawUI.ForegroundColor = 'White'
-    } catch { $script:ColorState = $null }
-}
-# 只还原本脚本仍然持有的颜色，保留用户运行中另行变更的值。
-function Restore-ReleaseDisplay {
-    if (-not $script:ColorState) { return }
-    try {
-        if ($Host.UI.RawUI.BackgroundColor -eq 'Black') { $Host.UI.RawUI.BackgroundColor = $script:ColorState.Background }
-        if ($Host.UI.RawUI.ForegroundColor -eq 'White') { $Host.UI.RawUI.ForegroundColor = $script:ColorState.Foreground }
-    } catch { Write-Warning '终端颜色恢复失败，请在当前终端中检查前景和背景设置。' }
-    $script:ColorState = $null
 }
 # 提供无需依赖、无需联网的帮助入口。
 function Show-ReleaseHelp {
@@ -81,7 +105,7 @@ function Confirm-ReleaseIntro {
     if ((Read-ReleaseConfirmation '已了解用途和影响？') -ne '') { return $false }
     return $true
 }
-# 对回车和非空输入的整段选项分别强调，EOF 始终停止。
+# 整段强调确认提示，保留新按键、原有空白处理与 EOF 边界。
 function Read-ReleaseConfirmation([string]$Question, [switch]$FreshInput) {
     if ([Console]::IsInputRedirected) { throw '输入已结束或被重定向，未执行本次下载。' }
     if ($FreshInput -and [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and $Host.Name -eq 'ConsoleHost') {
@@ -97,6 +121,7 @@ function Read-ReleaseConfirmation([string]$Question, [switch]$FreshInput) {
                     while ([Console]::KeyAvailable) {
                         $key = [Console]::ReadKey($true)
                         if ($key.KeyChar -eq [char]3 -or ($key.Key -eq [ConsoleKey]::C -and ($key.Modifiers -band [ConsoleModifiers]::Control))) {
+                            $script:PauseOnExit = $false
                             exit 130
                         }
                         if ($key.KeyChar -eq [char]26 -or ($key.Key -eq [ConsoleKey]::Z -and ($key.Modifiers -band [ConsoleModifiers]::Control))) {
@@ -111,18 +136,7 @@ function Read-ReleaseConfirmation([string]$Question, [switch]$FreshInput) {
     }
     $continueText = if ($FreshInput) { '回车或空格后回车开始下载' } else { '直接回车继续' }
     $cancelText = if ($FreshInput) { '输入非空白内容后回车不执行' } else { '输入任意字符后回车取消' }
-    Write-Host "$Question " -NoNewline
-    $bold = $script:ColorState -and $Host.UI.PSObject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal
-    if ($bold) { [Console]::Write(([string][char]27) + '[1;32m') }
-    if ($script:ColorState) { Write-Host $continueText -ForegroundColor Green -NoNewline }
-    else { Write-Host $continueText -NoNewline }
-    if ($bold) { [Console]::Write(([string][char]27) + '[0m') }
-    Write-Host '；' -NoNewline
-    if ($bold) { [Console]::Write(([string][char]27) + '[1;31m') }
-    if ($script:ColorState) { Write-Host $cancelText -ForegroundColor Red -NoNewline }
-    else { Write-Host $cancelText -NoNewline }
-    if ($bold) { [Console]::Write(([string][char]27) + '[0m') }
-    Write-Host '：' -NoNewline
+    Write-JobsPrompt ("${Question} ${continueText}；${cancelText}：")
     $answer = [Console]::ReadLine()
     if ($null -eq $answer) { throw '输入已结束，未执行本次下载。' }
     return $answer
@@ -364,6 +378,8 @@ function Select-ReleaseRows([string[]]$Rows, [string]$Title, [switch]$Multiple, 
     }
     if ($Back) { $options += '--expect=left'; $hint += '；← 返回 Release' }
     $options += @("--header=$Title | $hint", "--footer=$hint")
+    if (Test-JobsPromptColor) { $options += '--color=prompt:1:bold' }
+    else { $options += '--no-color' }
     $oldOptions = [Environment]::GetEnvironmentVariable('FZF_DEFAULT_OPTS', 'Process')
     $oldOptionsFile = [Environment]::GetEnvironmentVariable('FZF_DEFAULT_OPTS_FILE', 'Process')
     $oldShell = [Environment]::GetEnvironmentVariable('SHELL', 'Process')
@@ -691,7 +707,6 @@ function Invoke-ReleasePlan($Release, [object[]]$Plan) {
 function Invoke-CurrentRepositoryRelease {
     if ($Help) { Show-ReleaseHelp; return }
     Set-StrictMode -Version 2.0
-    Initialize-ReleaseDisplay
     try {
         if (-not $List -and -not (Confirm-ReleaseIntro)) { Write-ReleaseLog '已取消；未执行下载。'; return }
         Initialize-ReleaseRuntime
@@ -732,16 +747,19 @@ function Invoke-CurrentRepositoryRelease {
         if ($null -ne $script:WrittenTls -and [Net.ServicePointManager]::SecurityProtocol -eq $script:WrittenTls) {
             [Net.ServicePointManager]::SecurityProtocol = $script:OriginalTls
         }
-        Restore-ReleaseDisplay
     }
 }
 try {
     Invoke-CurrentRepositoryRelease
     exit 0
 } catch [System.Management.Automation.PipelineStoppedException] {
+    $PauseOnExit = $false
     exit 130
 } catch {
     Write-ReleaseLog ('✖ ' + $_.Exception.Message) Red
     if ($script:LogFile) { Write-Host "日志：$script:LogFile" }
     exit 1
+}
+finally {
+    if ($PauseOnExit) { Wait-JobsConsoleExit }
 }

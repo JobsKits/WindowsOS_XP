@@ -11,17 +11,18 @@ TARGET_SCRIPT="./split.command/split.command"
 launch_companion() {
   setopt NO_NOMATCH
   local shortcut_directory="${SHORTCUT_SOURCE:A:h}"
-  cd -- "$shortcut_directory" || return 1
-  if [[ ! -f "$TARGET_SCRIPT" || -L "$TARGET_SCRIPT" ]]; then
-    print -u2 -r -- "✖ 找不到有效的配套脚本：$TARGET_SCRIPT；请保留本仓完整目录结构。"
+  local target_script="$shortcut_directory/${TARGET_SCRIPT#./}"
+  local target_directory="${target_script:h}"
+  if [[ ! -d "$target_directory" || -L "$target_directory" || ! -f "$target_script" || -L "$target_script" ]]; then
+    print -u2 -r -- "✖ 找不到有效的配套脚本：$target_script；请保留本仓完整目录结构。"
     return 1
   fi
-  exec /bin/zsh "$TARGET_SCRIPT" "$@"
+  exec /bin/zsh "$target_script" "$@"
 }
 
 # 快捷入口只转交实施脚本，不重复业务和确认。
 main() {
-  launch_companion "$@"
+  launch_companion "$@" # 原工作目录、参数与退出码随进程转交。
 }
 
 main "$@"

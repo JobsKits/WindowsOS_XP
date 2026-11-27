@@ -20,7 +20,7 @@
 
 需要 Windows 10 或更新版本、[**PowerShell**](https://learn.microsoft.com/powershell/) 5.1 或更新版本、[**Git**](https://git-scm.com/) 和 [**fzf**](https://formulae.brew.sh/formula/fzf)；仅检查依赖，不自动安装。网络与 JSON 使用系统 .NET 能力，无需 curl、jq 或额外解释器。镜像仓库名不代表本工具支持 XP、2003、7 或 8.1。
 
-CMD 入口仅对本次 PowerShell 子进程使用执行策略参数，不持久修改系统策略。双击本目录 `.cmd` 或版本根同名快捷入口；也可在本目录的 PowerShell 中执行：
+`.cmd` 只对本次原生 Windows PowerShell 子进程设置 `RemoteSigned`，适用于 Git 工作树中的本地脚本。组策略优先。保留下载文件的来源标记，若被策略阻止，请查看原始错误并使用管理员认可的分发入口。双击本目录 `.cmd` 或版本根同名快捷入口；也可在本目录的 PowerShell 中执行：
 
 ```powershell
 & '.\【WindowsOS】⏬下载当前仓库Release.ps1'

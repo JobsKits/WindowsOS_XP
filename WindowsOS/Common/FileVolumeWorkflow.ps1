@@ -11,6 +11,8 @@ function Select-JobsVolumeOption {
     $arguments = @('--no-multi', '--height=60%', '--border', '--delimiter=\t', '--with-nth=2..', ('--prompt=' + $Prompt))
     if ($CanBack) { $hint += '；← 返回上一层'; $arguments += '--expect=left' }
     $arguments += '--header=' + $hint
+    if (Test-JobsPromptColor) { $arguments += '--color=prompt:1:bold' }
+    else { $arguments += '--no-color' }
     # PowerShell 5.1 原生命令管道默认 ASCII，局部切到 UTF-8 后恢复调用方编码。
     $previousOutputEncoding = $OutputEncoding
     $previousConsoleEncoding = [Console]::OutputEncoding

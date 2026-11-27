@@ -60,7 +60,7 @@
 & '.\【WindowsOS】子卷合并.ps1' -Check
 ```
 
-正常运行先显示用途并等待回车，写操作按提示精确输入 `YES`；取消使用 Ctrl+C，输入重定向或 EOF 时停止。`.cmd` 为本次 PowerShell 进程指定执行策略，不持久修改本机策略；企业组策略仍优先。
+正常运行先显示用途并等待回车，写操作按提示输入全大写 `YES`（区分大小写）；取消使用 Ctrl+C，输入重定向或 EOF 时停止。`.cmd` 只对本次原生 Windows PowerShell 子进程设置 `RemoteSigned`，适用于 Git 工作树中的本地脚本。组策略优先。保留下载文件的来源标记，若被策略阻止，请查看原始错误并使用管理员认可的分发入口。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、文件依赖与验证 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
