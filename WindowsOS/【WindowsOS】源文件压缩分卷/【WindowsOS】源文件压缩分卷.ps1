@@ -9,6 +9,9 @@ try {
     . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Common/FileVolumeWorkflow.ps1')
     Invoke-JobsPortableVolumeTool -Tool 'SplitFile' -Check:$Check -Path $Path -LimitMiB $LimitMiB -LegacyManifest:$LegacyManifest -DefaultRoot $PSScriptRoot
     exit 0
+} catch [System.Management.Automation.PipelineStoppedException] {
+    $PauseOnExit = $false
+    exit 130
 } catch {
     Write-Host ('✖ ' + $_.Exception.Message) -ForegroundColor Red
     exit 1

@@ -26,7 +26,7 @@ function Get-JobsVolumePart {
 
 function Get-JobsVolumeGroup {
     param([Parameter(Mandatory = $true)][string[]]$Paths)
-    if ($Paths.Count -lt 2 -or $Paths.Count -gt 10000) { throw '合并必须完整多选同组分卷（2 至 10000 卷）。' }
+    if ($Paths.Count -lt 1 -or $Paths.Count -gt 10000) { throw '合并必须选择完整的同组分卷（1 至 10000 卷）。' }
     $directory = ''; $name = ''; $parts = @{}; $bytes = [long]0
     foreach ($path in $Paths) {
         $file = Get-JobsVolumeFile $path
@@ -139,8 +139,10 @@ function Invoke-JobsFileSplit {
         $buffer = New-Object byte[] 1048576
         $remaining = $file.Length
         $volumes = @()
+        $width = $total.ToString([Globalization.CultureInfo]::InvariantCulture).Length
         for ($index = 1; $index -le $total; $index++) {
-            $path = Join-Path $candidate ($file.Name + '@' + $index + 'of' + $total)
+            $partName = $file.Name + '@' + $index.ToString("D$width", [Globalization.CultureInfo]::InvariantCulture) + 'of' + $total
+            $path = Join-Path $candidate $partName
             $output = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
             $size = [long][Math]::Min($chunk, $remaining)
             try {

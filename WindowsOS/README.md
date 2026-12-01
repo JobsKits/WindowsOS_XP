@@ -43,11 +43,11 @@
 & '.\【WindowsOS】⏬下载Release.cmd' -List
 ```
 
-正常运行先显示自述并回车，真正写入前精确输入 `YES`；Ctrl+C、空选或 EOF 取消。默认模式使用 [**fzf**](https://github.com/junegunn/fzf)，回车单选、Esc 取消；拆分目录文件选择可用 `←` 返回上限。依赖仅检查，不自动安装。`.cmd` 仅为本次 PowerShell 进程设置执行策略，不持久改变系统策略。
+正常运行先显示自述并回车，默认用 [**fzf**](https://github.com/junegunn/fzf) 选择上限，文件与分卷组用 Enter 勾选，Space 确认，Ctrl+A 全选，Ctrl+D 清空。拆分目录选择可用 `←` 返回上限。Ctrl+C、Esc、空选或 EOF 停止。旧清单模式仍须输入全大写 `YES`。依赖仅检查，不自动安装。`.cmd` 仅为本次 PowerShell 进程设置执行策略，不持久改变系统策略。
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、格式、保护与旧模式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-原始卷名称为 `完整原文件名@序号of总数`，支持补零和名称内的 `@`，与 [MacOS 工具](../MacOS/README.md) 互通。Windows 分卷目录为 `完整文件名.chunks`；macOS 使用去扩展名的目录，但卷内容与名称格式相同。直接输入分卷目录时在父目录还原；输入父目录选择子组时在所输入目录还原。
+原始卷名称为 `完整原文件名@序号of总数`，支持补零和名称内的 `@`，与 [MacOS 工具](../MacOS/README.md) 互通。Windows 分卷目录为 `完整文件名.chunks`；macOS 使用去扩展名的目录，但卷内容与名称格式相同。直接输入分卷目录时在父目录还原；输入父目录选择子组时在所输入目录还原。下载已选多卷 ISO 全部校验后进入合并选择，并在本次 Release 目录内输出。
 
 固定 1 MiB 缓冲区，输入只读共享锁及大小 / SHA-256 / 源状态检查后无覆盖发布。Windows 始终保留源文件和分卷；失败保留候选并显示位置。复制一致性校验不能替代可信原始镜像摘要。
 
@@ -55,6 +55,6 @@
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、验证与日志 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-macOS + PowerShell 7 隔离内核已通过 264192 字节随机二进制文件、中文 `@` 文件名、11 卷的双向格式互通（两端重建 SHA-256 相同）。PowerShell 源码采用 UTF-8 BOM，CMD 保留 CRLF。已有原始卷 / 清单流程的隔离回归、源码复核及 PowerShell 7 语法检查通过；外层快捷入口仅完成相对目标、参数尾调用与 CRLF 静态核对；Windows PowerShell 5.1、真实 CMD 双击、fzf 和目标文件系统仍需 Windows 实机验收。日志在确认自述后显示实际临时路径，原始卷无需安装额外压缩软件。
+macOS + PowerShell 7 隔离内核已通过 264192 字节随机二进制文件、中文 `@` 文件名、11 卷的双向格式互通（两端重建 SHA-256 相同）。PowerShell 源码采用 UTF-8 BOM，CMD 保留 CRLF。已有原始卷 / 清单流程的隔离回归、源码复核及 PowerShell 7 语法检查通过；外层快捷入口仅完成相对目标、参数尾调用与 CRLF 静态核对；本轮 PowerShell 7 隔离夹具已核对多选计划、补零卷号、原位合并、历史回执与下载后转交。Windows PowerShell 5.1、真实 CMD 双击、fzf 和目标文件系统仍需 Windows 实机验收。日志在确认自述后显示实际临时路径，原始卷无需安装额外压缩软件。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

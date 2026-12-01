@@ -30,6 +30,6 @@
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、使用与边界 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
-保留 `WindowsOS/Common/` 与两个功能目录的相邻关系，由入口按自身位置加载。需要 PowerShell 5.1 或更新版本；默认选择器使用本机 fzf，仅检查依赖，不安装、升级或修改系统执行策略。源及分卷始终保留，已有目标拒绝覆盖；确认前不会开始处理文件。
+保留 `WindowsOS/Common/` 与两个功能目录的相邻关系，由入口按自身位置加载。需要 PowerShell 5.1 或更新版本；默认选择器使用本机 fzf，仅检查依赖，不安装、升级或修改系统执行策略。文件和分卷组支持显式多选，逐项处理并汇总失败。源及分卷保留，已有目标拒绝覆盖。下载入口可指定在本次 Release 目录输出。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

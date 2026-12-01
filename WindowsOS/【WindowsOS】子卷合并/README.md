@@ -25,8 +25,8 @@
 
 > **目的：** 分卷重建。
 
-- 默认输入分卷目录或其父目录；扫描当前层与一级子目录，以完整原文件名分组，在 fzf 中单选一组。卷名为 `完整原文件名@序号of总数`，兼容补零及名称里的 `@`；逐组检查总数、缺号、重复和空卷，按数字顺序合并，不混组。
-- 直接输入分卷目录时输出到其父目录；输入父目录并选择其中子组时输出到所输入目录。固定内存流式写入独占候选，大小与 SHA-256 校验通过后无覆盖发布。始终保留原分卷，失败候选保留；没有可信原文件摘要时，复制校验不能证明镜像来源可信。
+- 默认输入分卷目录或其父目录；扫描当前层与一级子目录，以完整原文件名分组，在 fzf 中选择一组或多组。卷名为 `完整原文件名@序号of总数`，兼容补零及名称里的 `@`；逐组检查总数、缺号、重复和空卷，按数字顺序合并，不混组。
+- 无效路径或无分卷时重新询问。Enter 勾选分卷组，Space 确认，Ctrl+A 全选，Ctrl+D 清空，Esc 取消。直接输入分卷目录时输出到其父目录；输入父目录并选择子组时输出到所输入目录。下载器使用 `-ReleaseDirectory` 在本次 Release 目录输出。固定内存流式写入独占候选，大小与 SHA-256 校验通过后无覆盖发布。始终保留原分卷，失败候选保留；没有可信原文件摘要时，复制校验不能证明镜像来源可信。
 - `-LegacyManifest` 保留 Windows `JobsSplit-1` 清单重建：核对卷名 / 每卷 SHA-256，支持 gzip 解压，并核对原文件 SHA-256。清单模式和原始卷模式不能混用。
 
 ## <span id="jobs-toc-heading-3" data-jobs-toc="v2">二、运行方式 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
@@ -46,7 +46,7 @@
     -Path 'D:\镜像\示例.iso.chunks'
 ```
 
-原始卷选择需要 [**fzf**](https://github.com/junegunn/fzf)，回车选择、Esc 取消；取消、空选和选择器错误不执行合并。缺依赖提示后停止，不自动安装。
+原始卷选择需要 [**fzf**](https://github.com/junegunn/fzf)，Enter 勾选、Space 确认；Esc、空选和选择器错误不执行合并。缺依赖提示后停止，不自动安装。
 
 旧清单 / gzip 用法（沿用旧交互，不与 `-Path` 混用）：
 
@@ -60,7 +60,7 @@
 & '.\【WindowsOS】子卷合并.ps1' -Check
 ```
 
-正常运行先显示用途并等待回车，写操作按提示输入全大写 `YES`（区分大小写）；取消使用 Ctrl+C，输入重定向或 EOF 时停止。`.cmd` 只对本次原生 Windows PowerShell 子进程设置 `RemoteSigned`，适用于 Git 工作树中的本地脚本。组策略优先。保留下载文件的来源标记，若被策略阻止，请查看原始错误并使用管理员认可的分发入口。
+正常运行先显示用途并等待回车，原始卷模式确认勾选后开始合并；旧清单模式按提示输入全大写 `YES`（区分大小写）；取消使用 Ctrl+C，输入重定向或 EOF 时停止。`.cmd` 只对本次原生 Windows PowerShell 子进程设置 `RemoteSigned`，适用于 Git 工作树中的本地脚本。组策略优先。保留下载文件的来源标记，若被策略阻止，请查看原始错误并使用管理员认可的分发入口。
 
 ## <span id="jobs-toc-heading-4" data-jobs-toc="v2">三、文件依赖与验证 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 

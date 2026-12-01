@@ -90,7 +90,8 @@ Jobs 当前仓库 Release 下载器（Windows）
 附件面板左方向键返回 Release；Esc 取消；Ctrl+C 停止并保留完成文件和断点。
 确认下载后写入本仓 Releases/<编码标签>/，只追加本仓 info/exclude 的 /Releases/。
 网络或 HTTP 下载错误持续退避重试；本地错误、身份变化和同名冲突立即停止。
-下载完成后手工运行本仓 WindowsOS 中的子卷合并工具，不自动安装或合并镜像。
+在线清单出错时可等待重试，也可选择本地已校验的历史计划。
+选中的多卷 ISO 全部校验通过后进入子卷合并工具；由用户勾选要合并的分卷组。
 "@
 }
 # 自述与确认先于日志、网络和 Git 配置写入。
@@ -100,7 +101,7 @@ function Confirm-ReleaseIntro {
     Write-ReleaseLog '影响：确认本版计划后创建 Releases，追加本仓本地排除规则；保留已有文件。' Blue
     Write-ReleaseLog '依赖：Windows 10+ / PowerShell 5.1+ / Git / fzf；不自动安装依赖或修改代理。' Blue
     Write-ReleaseLog '网络/HTTP错误自动退避重试至完成或 Ctrl+C；大小与可用 SHA256 均需通过。' Blue
-    Write-ReleaseLog '完成后手工合并；镜像所属版本不代表这些工具支持在 XP/2003/7/8.1 上运行。' Blue
+    Write-ReleaseLog '多卷 ISO 校验后进入合并选择；镜像所属版本不代表这些工具支持在 XP/2003/7/8.1 上运行。' Blue
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { throw '普通下载需要交互终端；只读清单请传 -List。' }
     if ((Read-ReleaseConfirmation '已了解用途和影响？') -ne '') { return $false }
     return $true
@@ -205,10 +206,21 @@ function Assert-ReleaseSelector {
     $command = Get-Command fzf -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $command) { throw '缺少 fzf；请安装 Windows 版 fzf 后重开终端。' }
     $script:Fzf = $command.Source
-    $version = & $script:Fzf --version
-    if ($LASTEXITCODE -ne 0) { throw 'fzf --version 执行失败。' }
-    $usage = (& $script:Fzf --help) -join "`n"
-    if ($LASTEXITCODE -ne 0 -or $usage -notmatch '--footer' -or $usage -notmatch 'transform') { throw 'fzf 版本不支持本入口所需 footer / transform；请更新 fzf。' }
+    $previousOptions = $env:FZF_DEFAULT_OPTS
+    $previousOptionsFile = $env:FZF_DEFAULT_OPTS_FILE
+    try {
+        $env:FZF_DEFAULT_OPTS = ''
+        $env:FZF_DEFAULT_OPTS_FILE = ''
+        $version = & $script:Fzf --version
+        if ($LASTEXITCODE -ne 0) { throw 'fzf --version 执行失败。' }
+        $result = 'jobs-fzf-check' | & $script:Fzf --filter=jobs-fzf-check --multi --footer=check '--bind=space:transform:echo abort'
+        if ($LASTEXITCODE -ne 0 -or $result -cne 'jobs-fzf-check') {
+            throw 'fzf 版本不支持本入口所需 footer / transform；请更新 fzf。'
+        }
+    } finally {
+        $env:FZF_DEFAULT_OPTS = $previousOptions
+        $env:FZF_DEFAULT_OPTS_FILE = $previousOptionsFile
+    }
     Write-ReleaseLog "选择器：fzf $version"
 }
 # 发出受限 HTTPS 请求，保留 HTTP 错误响应供限流和退避判断。
@@ -376,7 +388,7 @@ function Select-ReleaseRows([string[]]$Rows, [string]$Title, [switch]$Multiple, 
     } else {
         $options += '--bind=enter:accept,esc:abort,space:transform:if %FZF_MATCH_COUNT% EQU 1 (echo accept) else echo put^( ^)'
     }
-    if ($Back) { $options += '--expect=left'; $hint += '；← 返回 Release' }
+    if ($Back) { $options += '--expect=left'; $hint += '；← 返回上一层' }
     $options += @("--header=$Title | $hint", "--footer=$hint")
     if (Test-JobsPromptColor) { $options += '--color=prompt:1:bold' }
     else { $options += '--no-color' }
@@ -541,6 +553,90 @@ function Convert-ReleaseIdentityJson($Identity) {
     }
     return '{' + ($parts -join ',') + '}'
 }
+# 下载目录和历史清单使用同一个标签映射。
+function Convert-ReleaseTagDirectory([string]$Tag) {
+    $encoded = [Uri]::EscapeDataString($Tag)
+    if ($encoded -in @('.','..') -or $encoded -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)' -or $encoded.EndsWith('.')) {
+        return 'tag-' + $encoded.Replace('.', '%2E')
+    }
+    return $encoded
+}
+
+# 历史身份来自原版本目录的本地回执，须整组校验成功后才能供用户选择。
+function Get-RecordedReleaseAssets([string]$Tag) {
+    if ([string]::IsNullOrWhiteSpace($Tag) -or $Tag -match '[\x00-\x1f\x7f\\]') { throw '历史版本标签无效。' }
+    $directory = Join-Path (Join-Path $script:RepositoryRoot 'Releases') (Convert-ReleaseTagDirectory $Tag)
+    $partial = Join-Path $directory '.partial'
+    Assert-ReleasePath $partial Directory
+    if (-not (Test-Path -LiteralPath $partial -PathType Container)) { return }
+    $root = & $script:Git -C $partial rev-parse --show-toplevel
+    if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath([string]$root) -ine $script:RepositoryRoot) {
+        throw '历史记录目录不属于当前 Git 工作树。'
+    }
+    $records = @(Get-ChildItem -LiteralPath $partial -File -Force -Filter '*.json' | Select-Object -First 10001)
+    if ($records.Count -eq 0) { return }
+    if ($records.Count -gt 10000) { throw '历史身份记录数量超出上限。' }
+    $names = @{}
+    $ids = @{}
+    $assets = @(foreach ($file in $records) {
+        Assert-ReleasePath $file.FullName File
+        if ($file.Length -gt 65536 -or $file.BaseName -notmatch '^[1-9][0-9]{0,18}$') { throw '历史身份记录文件名或大小无效。' }
+        $data = [IO.File]::ReadAllText($file.FullName, (New-Object Text.UTF8Encoding($false, $true))).TrimEnd([char]13, [char]10)
+        $asset = ConvertFrom-Json -InputObject $data
+        Assert-ReleaseAsset $asset $Tag
+        if ($file.BaseName -cne [string]$asset.id -or $names.ContainsKey([string]$asset.name) -or $ids.ContainsKey([string]$asset.id) -or
+            $data -cne (Convert-ReleaseIdentityJson (Get-ReleaseIdentity $asset))) {
+            throw '历史身份记录不是完整的原仓回执，或包含重复项。'
+        }
+        $names[[string]$asset.name] = $true
+        $ids[[string]$asset.id] = $true
+        $asset
+    })
+    $null = Expand-ReleaseSplitGroups -Assets $assets -Indices @(0..($assets.Count - 1))
+    return @($assets | Sort-Object name)
+}
+
+function Select-RecordedRelease {
+    $root = Join-Path $script:RepositoryRoot 'Releases'
+    Assert-ReleasePath $root Directory
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { return $null }
+    $history = @(foreach ($directory in Get-ChildItem -LiteralPath $root -Directory -Force) {
+        if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $encoded = $directory.Name
+        $tags = @([Uri]::UnescapeDataString($encoded))
+        if ($encoded.StartsWith('tag-')) { $tags += [Uri]::UnescapeDataString($encoded.Substring(4)) }
+        $failure = ''
+        foreach ($tag in $tags) {
+            if ((Convert-ReleaseTagDirectory $tag) -cne $encoded) { continue }
+            try { $assets = @(Get-RecordedReleaseAssets $tag) }
+            catch [System.Management.Automation.PipelineStoppedException] { throw }
+            catch { $failure = $_.Exception.Message; continue }
+            if ($assets.Count) {
+                $failure = ''
+                @{ Release = [pscustomobject]@{ tag_name = $tag }; Assets = $assets }
+                break
+            }
+        }
+        if ($failure) { Write-ReleaseLog "忽略未通过校验的历史计划：$encoded；$failure" Yellow }
+    })
+    if ($history.Count -eq 0) { return $null }
+    $rows = @(for ($i = 0; $i -lt $history.Count; $i++) {
+        "$i`t$($history[$i].Release.tag_name) | $($history[$i].Assets.Count) 个已核对附件"
+    })
+    $picked = Select-ReleaseRows $rows '选择本地历史计划（非实时线上清单）' -Back
+    if ($picked.Action -ne 'Select') { return $null }
+    return $history[$picked.Indices[0]]
+}
+
+function Select-ReleaseRecovery([string]$Detail, [switch]$Back) {
+    Write-ReleaseLog $Detail Yellow
+    $rows = @("0`t等待 60 秒后重试在线清单", "1`t使用本地历史计划（非实时线上清单）", "2`t结束本次下载")
+    $picked = Select-ReleaseRows $rows '在线清单获取失败' -Back:$Back
+    if ($picked.Action -ne 'Select') { return $picked.Action }
+    if ($picked.Indices[0] -eq 0) { return 'Retry' }
+    if ($picked.Indices[0] -eq 1) { return 'History' }
+    return 'Cancel'
+}
 # 首份问题断点保留供核对，后续仅清理本轮新建候选。
 function Reset-ReleasePartial([string]$Path, [ref]$Rejected) {
     Assert-ReleasePath $Path File
@@ -666,10 +762,41 @@ function Receive-ReleaseAsset($Asset, [string]$Directory, [string]$Tag) {
     $script:Downloaded++
 }
 # 下载前形成完整计划并再次确认；锁覆盖全部传输，finally 确保释放。
+function Invoke-ReleaseMerge([string]$Directory, [object[]]$Plan) {
+    $needsMerge = $false
+    foreach ($asset in $Plan) {
+        if ($asset.name -cmatch '^.+\.iso@[0-9]+of([0-9]{1,9})$' -and [int]$Matches[1] -gt 1) {
+            $needsMerge = $true
+            break
+        }
+    }
+    if (-not $needsMerge) {
+        Write-ReleaseLog '所选附件无需合并；独立 ISO 和单卷保持原样。'
+        return
+    }
+    $mergeScript = Join-Path $script:RepositoryRoot 'WindowsOS/【WindowsOS】子卷合并/【WindowsOS】子卷合并.ps1'
+    Assert-ReleasePath $mergeScript File
+    if (-not (Test-Path -LiteralPath $mergeScript -PathType Leaf)) {
+        throw "缺少合并入口：$mergeScript；下载文件已保留。"
+    }
+    Write-ReleaseLog "附件校验通过，进入合并选择：$mergeScript"
+    Write-ReleaseLog "分卷扫描和合并输出目录：$Directory"
+    Push-Location -LiteralPath $Directory
+    try {
+        & $mergeScript -ReleaseDirectory $Directory
+        $result = $LASTEXITCODE
+    } finally { Pop-Location }
+    if ($result -eq 130) {
+        $script:PauseOnExit = $false
+        exit 130
+    }
+    if ($result -ne 0) { throw "合并入口退出码 $result；下载文件已保留。" }
+    Write-ReleaseLog '合并入口已结束；实际合并结果以上方输出为准。'
+}
+
 function Invoke-ReleasePlan($Release, [object[]]$Plan) {
     $tag = [string]$Release.tag_name
-    $encoded = [Uri]::EscapeDataString($tag)
-    if ($encoded -in @('.','..') -or $encoded -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)' -or $encoded.EndsWith('.')) { $encoded = 'tag-' + $encoded.Replace('.', '%2E') }
+    $encoded = Convert-ReleaseTagDirectory $tag
     $releaseRoot = Join-Path $script:RepositoryRoot 'Releases'
     $directory = Join-Path $releaseRoot $encoded
     Assert-ReleasePath $directory Directory
@@ -700,9 +827,23 @@ function Invoke-ReleasePlan($Release, [object[]]$Plan) {
         }
         $summaryColor = if ($script:NotStartedBatches -gt 0 -or $script:Pending -gt 0) { [ConsoleColor]::Yellow } else { [ConsoleColor]::Green }
         Write-ReleaseLog "结果：新下载 $script:Downloaded；已存在且验证通过 $script:Skipped；未启动下载批次 $script:NotStartedBatches；未检查/尝试 $script:Pending。" $summaryColor
-        Write-ReleaseLog "下载位置：$directory；请手工运行本仓 WindowsOS 中的子卷合并工具并选择此目录。"
+        Write-ReleaseLog "下载位置：$directory"
+        Invoke-ReleaseMerge -Directory $directory -Plan $Plan
     } finally { $lock.Dispose() }
 }
+# 在线和历史清单共用附件选择、分卷补齐与最终确认。
+function Invoke-ReleaseAssetSelection($Release, [object[]]$Assets) {
+    $rows = @(for ($i = 0; $i -lt $Assets.Count; $i++) {
+        "$i`t$($Assets[$i].name) | $($Assets[$i].size) 字节"
+    })
+    $picked = Select-ReleaseRows $rows '选择附件' -Multiple -Back -Download
+    if ($picked.Action -eq 'Select') {
+        $plan = @(Expand-ReleaseSplitGroups $Assets $picked.Indices)
+        Invoke-ReleasePlan $Release $plan
+    }
+    return $picked.Action
+}
+
 # 列表、选择与下载的唯一高层编排；返回只回到上一选择面板。
 function Invoke-CurrentRepositoryRelease {
     if ($Help) { Show-ReleaseHelp; return }
@@ -712,9 +853,8 @@ function Invoke-CurrentRepositoryRelease {
         Initialize-ReleaseRuntime
         Assert-ReleaseRepository
         if (-not $List) { Assert-ReleaseSelector }
-        $releases = @(Get-RepositoryReleases)
-        if ($releases.Count -eq 0) { Write-ReleaseLog '本仓暂无已发布 Release；可稍后重新运行本入口加载。' Yellow; return }
         if ($List) {
+            $releases = @(Get-RepositoryReleases)
             foreach ($release in $releases) {
                 Write-ReleaseLog "Release：$($release.tag_name)"
                 $assets = @(Get-RepositoryAssets $release)
@@ -724,6 +864,26 @@ function Invoke-CurrentRepositoryRelease {
             return
         }
         while ($true) {
+            try { $releases = @(Get-RepositoryReleases); break }
+            catch [System.Management.Automation.PipelineStoppedException] { throw }
+            catch { $detail = $_.Exception.Message }
+            while ($true) {
+                $action = Select-ReleaseRecovery $detail
+                if ($action -eq 'Cancel') { return }
+                if ($action -eq 'Retry') { Wait-ReleaseRetry 60 '等待重新查询线上版本'; break }
+                while ($true) {
+                    $history = Select-RecordedRelease
+                    if (-not $history) {
+                        Write-ReleaseLog '没有选择有效的本地历史计划，可返回重试线上清单。' Yellow
+                        break
+                    }
+                    Write-ReleaseLog '使用本地历史计划，非实时线上清单。' Yellow
+                    if ((Invoke-ReleaseAssetSelection $history.Release $history.Assets) -ne 'Back') { return }
+                }
+            }
+        }
+        if ($releases.Count -eq 0) { Write-ReleaseLog '本仓暂无已发布 Release；可稍后重新运行本入口加载。' Yellow; return }
+        while ($true) {
             $rows = @()
             for ($i = 0; $i -lt $releases.Count; $i++) {
                 $name = [string](Get-ReleaseField $releases[$i] 'name') -replace '[\x00-\x1f\x7f]', ' '
@@ -732,15 +892,28 @@ function Invoke-CurrentRepositoryRelease {
             $picked = Select-ReleaseRows $rows "$script:Repository：选择 Release"
             if ($picked.Action -ne 'Select') { Write-ReleaseLog '已取消 Release 选择。'; return }
             $release = $releases[$picked.Indices[0]]
-            $assets = @(Get-RepositoryAssets $release)
+            $assets = @()
+            $backToRelease = $false
+            while ($true) {
+                try { $assets = @(Get-RepositoryAssets $release); break }
+                catch [System.Management.Automation.PipelineStoppedException] { throw }
+                catch { $detail = $_.Exception.Message }
+                $action = Select-ReleaseRecovery $detail -Back
+                if ($action -eq 'Cancel') { return }
+                if ($action -eq 'Back') { $backToRelease = $true; break }
+                if ($action -eq 'Retry') { Wait-ReleaseRetry 60 '等待重新查询线上附件'; continue }
+                try { $assets = @(Get-RecordedReleaseAssets $release.tag_name) }
+                catch [System.Management.Automation.PipelineStoppedException] { throw }
+                catch { Write-ReleaseLog "历史计划未通过校验：$($_.Exception.Message)" Yellow }
+                if ($assets.Count) {
+                    Write-ReleaseLog '使用本地历史计划，非实时线上清单。' Yellow
+                    break
+                }
+                Write-ReleaseLog '当前版本没有可用的本地历史计划。' Yellow
+            }
+            if ($backToRelease) { continue }
             if ($assets.Count -eq 0) { Write-ReleaseLog '本版暂无附件；返回 Release，可稍后重新运行加载。' Yellow; continue }
-            $rows = @()
-            for ($i = 0; $i -lt $assets.Count; $i++) { $rows += "$i`t$($assets[$i].name) | $($assets[$i].size) 字节" }
-            $picked = Select-ReleaseRows $rows '选择附件' -Multiple -Back -Download
-            if ($picked.Action -eq 'Back') { continue }
-            if ($picked.Action -ne 'Select') { Write-ReleaseLog '已取消附件选择。'; return }
-            $plan = @(Expand-ReleaseSplitGroups $assets $picked.Indices)
-            Invoke-ReleasePlan $release $plan
+            if ((Invoke-ReleaseAssetSelection $release $assets) -eq 'Back') { continue }
             return
         }
     } finally {
