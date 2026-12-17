@@ -224,13 +224,17 @@ function Assert-ReleaseSelector {
     Write-ReleaseLog "选择器：fzf $version"
 }
 # 发出受限 HTTPS 请求，保留 HTTP 错误响应供限流和退避判断。
-function Open-ReleaseResponse([string]$Address, [long]$Offset = 0) {
+function Open-ReleaseResponse([string]$Address, [long]$Offset = 0, [switch]$FastAttempt, [switch]$FreshConnection) {
     $request = [Net.HttpWebRequest]::Create($Address)
     $request.UserAgent = 'Jobs-WindowsOS-Release/2026.11.09'
     $request.Accept = 'application/vnd.github+json'
     $request.Timeout = 30000
     $request.ReadWriteTimeout = 60000
-    $request.AllowAutoRedirect = $true
+    $mirror = $request.RequestUri.Host -eq 'mirrors.sdu.edu.cn'
+    if ($mirror) { $request.Timeout = 4000 }
+    if ($FastAttempt) { $request.ReadWriteTimeout = 20000 }
+    if ($FreshConnection) { $request.KeepAlive = $false }
+    $request.AllowAutoRedirect = -not $mirror
     $request.MaximumAutomaticRedirections = 10
     if ($Offset -gt 0) { $request.AddRange($Offset) }
     try { return $request.GetResponse() }
@@ -651,13 +655,43 @@ function Reset-ReleasePartial([string]$Path, [ref]$Rejected) {
     }
 }
 # 一次原生 HTTPS 传输；本地写入异常单独向上传递，不进入无限网络重试。
-function Receive-ReleaseAttempt([string]$Address, [string]$Path, [long]$Expected) {
+function Get-ReleaseMirror([string]$Address) {
+    $region = $env:JOBS_DOWNLOAD_REGION
+    if (-not $region) {
+        $request = [Net.HttpWebRequest]::Create('https://www.cloudflare.com/cdn-cgi/trace')
+        $request.Timeout = 3000
+        $request.ReadWriteTimeout = 3000
+        $request.AllowAutoRedirect = $false
+        $response = $null
+        try {
+            $response = $request.GetResponse()
+            if ([int]$response.StatusCode -ne 200 -or $response.ContentLength -gt 4096) { return }
+            $reader = [IO.StreamReader]::new($response.GetResponseStream())
+            try {
+                $buf = New-Object char[] 4097
+                $n = $reader.ReadBlock($buf, 0, $buf.Length)
+                if ($n -gt 4096) { return }
+                $codes = @((-join $buf[0..($n-1)]) -split '\r?\n' -cmatch '^loc=')
+                if ($codes.Count -eq 1 -and $codes[0] -ceq 'loc=CN') { $region = 'CN' }
+            } finally { $reader.Dispose() }
+        } catch [Net.WebException] { return }
+        catch [IO.IOException] { return }
+        finally { if ($response) { $response.Dispose() } }
+    }
+    if ($region -eq 'CN' -and $Address -cmatch '^https://github\.com/JobsKits/(WindowsOS_[a-zA-Z0-9.]+)/releases/download/([^/?#]+)/([^/?#]+)$') {
+        return "https://mirrors.sdu.edu.cn/github-release/JobsKits_$($Matches[1])/$($Matches[2])/$($Matches[3])"
+    }
+}
+function Receive-ReleaseAttempt([string]$Address, [string]$Path, [long]$Expected, [switch]$FastAttempt) {
     $response = $null; $inputStream = $null; $outputStream = $null
     $offset = 0L
     if (Test-Path -LiteralPath $Path) { $offset = (Get-Item -LiteralPath $Path -Force).Length }
     try {
-        try { $response = Open-ReleaseResponse $Address $offset }
+        try { $response = Open-ReleaseResponse $Address $offset -FastAttempt:$FastAttempt -FreshConnection:(-not $FastAttempt) }
         catch [Net.WebException] {
+            if ($Address.StartsWith('https://mirrors.sdu.edu.cn/')) {
+                return @{ Kind = 'Retry'; Code = 0; Headers = $null; Message = '镜像不可用' }
+            }
             if ($_.Exception.Status -in @([Net.WebExceptionStatus]::TrustFailure, [Net.WebExceptionStatus]::SecureChannelFailure, [Net.WebExceptionStatus]::RequestProhibitedByCachePolicy, [Net.WebExceptionStatus]::RequestProhibitedByProxy)) { throw }
             return @{ Kind = 'Retry'; Code = 0; Headers = $null; Message = $_.Exception.Status.ToString() }
         }
@@ -675,6 +709,8 @@ function Receive-ReleaseAttempt([string]$Address, [string]$Path, [long]$Expected
         $outputStream.Position = $offset
         $buffer = New-Object byte[] 1048576
         $clock = [Diagnostics.Stopwatch]::StartNew()
+        $windowStart = 0.0
+        $windowBytes = 0L
         $nextLog = 0.0; $written = 0L
         while ($true) {
             try { $read = $inputStream.Read($buffer, 0, $buffer.Length) }
@@ -684,6 +720,14 @@ function Receive-ReleaseAttempt([string]$Address, [string]$Path, [long]$Expected
             if ($outputStream.Position + $read -gt $Expected) { return @{ Kind = 'Reset'; Code = $code; Headers = $null; Message = '传输长度超过声明大小' } }
             $outputStream.Write($buffer, 0, $read)
             $written += $read
+            $elapsed = $clock.Elapsed.TotalSeconds - $windowStart
+            if ($FastAttempt -and $elapsed -ge 20) {
+                if (($written - $windowBytes) / $elapsed -lt 65536 -and $outputStream.Position -lt $Expected) {
+                    return @{ Kind = 'Retry'; Code = $code; Headers = $null; Message = '持续低速，保留断点并重新连接官方源' }
+                }
+                $windowStart = $clock.Elapsed.TotalSeconds
+                $windowBytes = $written
+            }
             if ($clock.Elapsed.TotalSeconds -ge $nextLog) {
                 $percent = if ($Expected -gt 0) { 100.0 * $outputStream.Position / $Expected } else { 100.0 }
                 $speed = $written / [Math]::Max(0.1, $clock.Elapsed.TotalSeconds)
@@ -739,6 +783,7 @@ function Receive-ReleaseAsset($Asset, [string]$Directory, [string]$Tag) {
         finally { $stream.Dispose() }
     }
     $rejected = $false
+    $firstAttempt = $true
     $fallback = 1
     while ($true) {
         Assert-ReleasePath $partial File
@@ -746,10 +791,21 @@ function Receive-ReleaseAsset($Asset, [string]$Directory, [string]$Tag) {
         if ((Test-Path -LiteralPath $partial) -and (Get-Item -LiteralPath $partial).Length -ge [long]$Asset.size) {
             Reset-ReleasePartial $partial ([ref]$rejected)
         }
-        $result = Receive-ReleaseAttempt $Asset.browser_download_url $partial ([long]$Asset.size)
+        $mirror = $null
+        if ($firstAttempt -and $digest -and -not (Test-Path -LiteralPath $partial)) {
+            $mirror = Get-ReleaseMirror $Asset.browser_download_url
+        }
+        $target = if ($mirror) { $mirror } else { $Asset.browser_download_url }
+        Write-ReleaseLog "下载来源：$target"
+        $result = Receive-ReleaseAttempt $target $partial ([long]$Asset.size) -FastAttempt:$firstAttempt
+        $firstAttempt = $false
         if ($result.Kind -eq 'Verify' -and (Test-ReleaseFile $partial $Asset)) { break }
         if ($result.Kind -eq 'Reset' -or ($result.Kind -eq 'Verify' -and (Get-Item -LiteralPath $partial).Length -ge [long]$Asset.size)) {
             Reset-ReleasePartial $partial ([ref]$rejected)
+        }
+        if ($mirror) {
+            Write-ReleaseLog '镜像未完成或校验不符，下一次使用 GitHub 官方直链。' Yellow
+            continue
         }
         if ($result.Code -in @(401,403,404,429,503)) { $fallback = [Math]::Max(60, $fallback) }
         $delay = Get-ReleaseRetryDelay $result.Headers $fallback
