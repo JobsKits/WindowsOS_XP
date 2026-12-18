@@ -255,18 +255,22 @@ function Invoke-JobsPortableVolumeTool {
         return
     }
     $script:JobsLog = $null
-    Write-Host '======== Jobs 跨平台原始分卷 ========' -ForegroundColor Red
-    Write-Host '用途：原文件名@序号of总数，大小与 SHA-256 校验，无覆盖发布；原件始终保留。' -ForegroundColor Blue
-    Write-Host '单文件 / 目录输入；目录只扫描当前层或合并时一级子目录。需要可用 fzf；Ctrl+C 取消。' -ForegroundColor Blue
-    Write-Host '多选使用 Enter 勾选，Space 确认。合并目录无效或找不到分卷时可重新输入。' -ForegroundColor Blue
-    Write-Host '旧 JobsSplit-1 清单及 gzip 通过 -LegacyManifest 使用；日志在系统临时目录。' -ForegroundColor Blue
+    $introStyle = @{}
+    if (-not [Console]::IsOutputRedirected -and -not (Test-Path Env:NO_COLOR) -and $env:TERM -ne 'dumb' -and $env:PLAIN_OUTPUT -ne '1') {
+        $introStyle.ForegroundColor = 'Green'
+    }
+    Write-Host @introStyle '======== Jobs 跨平台原始分卷 ========'
+    Write-Host @introStyle '用途：原文件名@序号of总数，大小与 SHA-256 校验，无覆盖发布；原件始终保留。'
+    Write-Host @introStyle '单文件 / 目录输入；目录只扫描当前层或合并时一级子目录。需要可用 fzf；Ctrl+C 取消。'
+    Write-Host @introStyle '多选使用 Enter 勾选，Space 确认。合并目录无效或找不到分卷时可重新输入。'
+    Write-Host @introStyle '旧 JobsSplit-1 清单及 gzip 通过 -LegacyManifest 使用；日志在系统临时目录。'
     if ($Check) {
         $fzf = Get-Command fzf -CommandType Application -ErrorAction SilentlyContinue
         Write-Host ('只读加载通过；fzf：' + $(if ($fzf) { '已发现，运行时继续检查可用性。' } else { '未发现，交互选择前需准备。' }))
         return
     }
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw '交互入口仅支持 Windows；其它平台可 -Check 或运行隔离内核测试。' }
-    if ((Read-JobsText '按回车继续；其它输入取消') -ne '') { return }
+    do { $answer = Read-JobsText '按回车继续，Ctrl+C 取消。' } until ($answer.Length -eq 0)
     Assert-JobsVolumeSelector
     $script:JobsLog = Join-Path ([IO.Path]::GetTempPath()) ('Jobs-' + $Tool + '-' + [guid]::NewGuid().ToString('N') + '.log')
     Write-JobsLog ('日志：' + $script:JobsLog)

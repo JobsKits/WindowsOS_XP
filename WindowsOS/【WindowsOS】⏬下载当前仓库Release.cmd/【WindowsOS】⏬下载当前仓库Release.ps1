@@ -96,14 +96,14 @@ Jobs 当前仓库 Release 下载器（Windows）
 }
 # 自述与确认先于日志、网络和 Git 配置写入。
 function Confirm-ReleaseIntro {
-    Write-ReleaseLog '━━━━━━━━━━ Jobs 当前仓库 Release 下载 ━━━━━━━━━━' Red
-    Write-ReleaseLog "对象：$script:Owner/$script:Repository；只下载本仓发布的附件。" Blue
-    Write-ReleaseLog '影响：确认本版计划后创建 Releases，追加本仓本地排除规则；保留已有文件。' Blue
-    Write-ReleaseLog '依赖：Windows 10+ / PowerShell 5.1+ / Git / fzf；不自动安装依赖或修改代理。' Blue
-    Write-ReleaseLog '网络/HTTP错误自动退避重试至完成或 Ctrl+C；大小与可用 SHA256 均需通过。' Blue
-    Write-ReleaseLog '多卷 ISO 校验后进入合并选择；镜像所属版本不代表这些工具支持在 XP/2003/7/8.1 上运行。' Blue
+    Write-ReleaseLog '━━━━━━━━━━ Jobs 当前仓库 Release 下载 ━━━━━━━━━━' Green
+    Write-ReleaseLog "对象：$script:Owner/$script:Repository；只下载本仓发布的附件。" Green
+    Write-ReleaseLog '影响：确认本版计划后创建 Releases，追加本仓本地排除规则；保留已有文件。' Green
+    Write-ReleaseLog '依赖：Windows 10+ / PowerShell 5.1+ / Git / fzf；不自动安装依赖或修改代理。' Green
+    Write-ReleaseLog '网络/HTTP错误自动退避重试至完成或 Ctrl+C；大小与可用 SHA256 均需通过。' Green
+    Write-ReleaseLog '多卷 ISO 校验后进入合并选择；镜像所属版本不代表这些工具支持在 XP/2003/7/8.1 上运行。' Green
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { throw '普通下载需要交互终端；只读清单请传 -List。' }
-    if ((Read-ReleaseConfirmation '已了解用途和影响？') -ne '') { return $false }
+    do { $answer = Read-ReleaseConfirmation '已了解用途和影响？' } until ($answer.Length -eq 0)
     return $true
 }
 # 整段强调确认提示，保留新按键、原有空白处理与 EOF 边界。
@@ -136,7 +136,7 @@ function Read-ReleaseConfirmation([string]$Question, [switch]$FreshInput) {
         }
     }
     $continueText = if ($FreshInput) { '回车或空格后回车开始下载' } else { '直接回车继续' }
-    $cancelText = if ($FreshInput) { '输入非空白内容后回车不执行' } else { '输入任意字符后回车取消' }
+    $cancelText = if ($FreshInput) { '输入非空白内容后回车不执行' } else { 'Ctrl+C 取消' }
     Write-JobsPrompt ("${Question} ${continueText}；${cancelText}：")
     $answer = [Console]::ReadLine()
     if ($null -eq $answer) { throw '输入已结束，未执行本次下载。' }
