@@ -20,6 +20,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：28（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 版本 `2026.11.13`。在 [**macOS**](https://www.apple.com/macos/) 把完整的 `原文件名@序号of总数` 原始分卷按数字顺序还原；与[拆分工具](../split.command/README.md)配套，不解压 gzip 或归档格式。返回 [MacOS 工具总览](../README.md)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、输入与运行 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

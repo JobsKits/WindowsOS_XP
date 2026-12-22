@@ -10,5 +10,9 @@
     "WindowsOS/【WindowsOS】源文件压缩分卷/README.md",
     "MacOS/split.command/README.md",
     "MacOS/merge.command/README.md"
+  ],
+  "countOnly": [
+    "MacOS/【MacOS】⏬下载当前仓库Release.command/README.md",
+    "WindowsOS/【WindowsOS】⏬下载当前仓库Release.cmd/README.md"
   ]
 }

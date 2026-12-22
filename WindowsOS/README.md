@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：25（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 最低支持系统：目标 [**Windows**](https://www.microsoft.com/windows) 10 x64，最低 build 与完整兼容性仍待验证；需要 Windows PowerShell 5.1 或更新版本。镜像仓库名称中的 XP、2003、7、8.1 不代表工具能在对应旧系统运行。返回[仓库总览](../README.md)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、功能与目录 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

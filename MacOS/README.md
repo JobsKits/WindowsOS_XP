@@ -19,6 +19,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：40（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 拆分版本 `2026.10.28`，合并版本 `2026.11.13`。使用 [**macOS**](https://www.apple.com/macos/) 系统 zsh、文件工具和 [**fzf**](https://github.com/junegunn/fzf) 处理原始二进制分卷；只检查依赖，不安装、升级或修改 Shell 配置。返回[仓库总览](../README.md)。
 
 ## <span id="jobs-toc-heading-2" data-jobs-toc="v2">一、入口与使用 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->

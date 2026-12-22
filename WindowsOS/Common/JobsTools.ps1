@@ -62,7 +62,18 @@ function Confirm-JobsChange([string]$Message) {
     if ((Read-JobsText "$Message；输入全大写 YES 执行（区分大小写），其它输入取消") -cne 'YES') { throw '用户取消，未执行该变更。' }
 }
 function Write-JobsLog([string]$Message) {
-    Write-Host $Message
+    # 只在终端标记数字，日志保持完整原文。
+    $offset = 0
+    if ($Message -match '退出[码碼]|exit[ -]?code' -and (Test-JobsPromptColor)) {
+        foreach ($entry in [regex]::Matches($Message, '(?i)(?:退出[码碼]|exit[ -]?code)[ \t]*[：:=为]?[ \t]*([+-]?[0-9]+)(?![0-9]|\.[0-9]|[a-z_])')) {
+            $digits = $entry.Groups[1]
+            $color = if ($digits.Value -match '^[+-]?0+$') { 'Green' } else { 'Red' }
+            Write-Host $Message.Substring($offset, $digits.Index - $offset) -NoNewline
+            Write-Host $digits.Value -ForegroundColor $color -NoNewline
+            $offset = $digits.Index + $digits.Length
+        }
+    }
+    Write-Host $Message.Substring($offset)
     if ($script:JobsLog) { Add-Content -LiteralPath $script:JobsLog -Value $Message -Encoding UTF8 }
 }
 function Invoke-JobsNative([string]$Executable, [string[]]$Arguments) {

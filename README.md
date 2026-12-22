@@ -24,6 +24,8 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：37（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 Jobs 维护的系统镜像资料与双端分卷工具。镜像附件位于 [**GitHub Releases**](https://github.com/JobsKits/WindowsOS_XP/releases)；分卷工具源码在本 Git 仓库，克隆后即可按平台说明使用。
 
 ## 一、<span id="repository-release">下载当前仓库 Release</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>

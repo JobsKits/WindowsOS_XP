@@ -6,7 +6,11 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：27（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 在 [**Windows**](https://www.microsoft.com/windows) 仅下载 [JobsKits/WindowsOS_XP 的 GitHub Release](https://github.com/JobsKits/WindowsOS_XP/releases)。[【WindowsOS】⏬下载当前仓库Release.cmd](<./【WindowsOS】⏬下载当前仓库Release.cmd>) 调用同目录 [【WindowsOS】⏬下载当前仓库Release.ps1](<./【WindowsOS】⏬下载当前仓库Release.ps1>)；[版本根快捷入口](<../../【WindowsOS】⏬下载当前仓库Release.cmd>) 按相对位置转交。本功能自包含，不依赖父仓、MacOS 脚本或 Common 模块；独立克隆本仓后也可使用。返回[WindowsOS 总览](../README.md)或[仓库总览](../../README.md)。
+
+## 一、运行与选择 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 清单请求前会显示当前来源，例如：
 
@@ -17,8 +21,6 @@
 附件仅在确认中国大陆出口、GitHub 提供 SHA-256 且没有旧断点时尝试[山大镜像](https://mirrors.sdu.edu.cn/github-release/)。镜像未收录或传输失败时使用官方直链。境外、港澳台和地区未知时只访问官方附件，低速重试也不切到大陆镜像。首次下载持续 20 秒低于 64 KiB/s 时保留断点并切换传输方式，完成后仍按官方清单核验。
 
 附件下载前另显示实际官方直链、目标路径与大小。
-
-## 一、运行与选择 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 需要 Windows 10 或更新版本、[**PowerShell**](https://learn.microsoft.com/powershell/) 5.1 或更新版本、[**Git**](https://git-scm.com/) 和 [**fzf**](https://formulae.brew.sh/formula/fzf)；仅检查依赖，不自动安装。网络与 JSON 使用系统 .NET 能力，无需 curl、jq 或额外解释器。镜像仓库名不代表本工具支持 XP、2003、7 或 8.1。
 

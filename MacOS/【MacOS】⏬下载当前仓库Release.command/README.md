@@ -6,7 +6,11 @@
 
 ## 🔥 <span id="前言">前言</span>
 
+> 当前总行数：28（有效行，不计空行、以 # 开头的行和代码围栏行，代码正文计入）
+
 在 [**MacOS**](https://www.apple.com/macos/) 仅下载 [JobsKits/WindowsOS_XP 的 GitHub Release](https://github.com/JobsKits/WindowsOS_XP/releases)。本目录内 [【MacOS】⏬下载当前仓库Release.command](<./【MacOS】⏬下载当前仓库Release.command>) 是自包含实施脚本；[版本根快捷入口](<../../【MacOS】⏬下载当前仓库Release.command>) 与平台外层的 [【MacOS】⏬下载Release.command](<../【MacOS】⏬下载Release.command>) 均按相对路径转交它。单独克隆本仓即可使用，保留本目录相对布局即可迁移。返回[MacOS 总览](../README.md)或[仓库总览](../../README.md)。
+
+## 一、运行与选择 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 清单请求前会显示当前来源，例如：
 
@@ -17,8 +21,6 @@
 附件仅在确认中国大陆出口、GitHub 提供 SHA-256 且没有旧断点时尝试[山大镜像](https://mirrors.sdu.edu.cn/github-release/)。镜像未收录或传输失败时使用官方直链。境外、港澳台和地区未知时只访问官方附件，低速重试也不切到大陆镜像。首次下载持续 20 秒低于 64 KiB/s 时保留断点并切换传输方式，完成后仍按官方清单核验。
 
 附件下载前另显示实际官方直链、标签、目标文件路径与大小。
-
-## 一、运行与选择 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
 在本目录双击脚本，或从本目录执行；版本根快捷入口接受相同参数：
 
