@@ -49,7 +49,7 @@ Jobs 维护的系统镜像资料与双端分卷工具。镜像附件位于 [**Gi
 
 > **目的：** 在 Windows 原生终端选择并下载本仓 Release，无需 MacOS 或父仓脚本。
 
-- 根快捷入口转交 `WindowsOS/【WindowsOS】⏬下载当前仓库Release.cmd/【WindowsOS】⏬下载当前仓库Release.cmd`，由同目录 `【WindowsOS】⏬下载当前仓库Release.ps1` 实施。需要 Windows 10 或更新版本、[**PowerShell**](https://learn.microsoft.com/powershell/) 5.1 或更新版本、Git 和 fzf；镜像仓名不代表支持在对应旧系统运行工具。
+- 根快捷入口转交 `WindowsOS/【WindowsOS】⏬下载当前仓库Release.cmd/【WindowsOS】⏬下载当前仓库Release.cmd`，由同目录 `【WindowsOS】⏬下载当前仓库Release.ps1` 实施。需要 Windows 10 或更新版本、[**PowerShell**](https://learn.microsoft.com/powershell/) 5.1 或更新版本和 fzf。交互模式确认后自动安装或更新 Git for Windows，帮助和只读清单不安装软件。镜像仓名不代表支持在对应旧系统运行工具。
 - 首屏用绿色显示自述，误输入时重新等待空回车；选择后等待最终下载提示，空行或纯空白（含 Space／Tab）后回车开始，仅包含非空白文本的回答不执行；`-Help` 查看帮助，`-List` 只读查询本仓清单，无需 fzf。分卷补齐、断点、大小及 API 可用的 SHA-256 校验与已有文件保护均在本仓执行。
 - 所选多卷 ISO 全部校验通过后，在本次下载目录进入 [WindowsOS 子卷合并工具](<./WindowsOS/【WindowsOS】子卷合并/README.md>)。由用户勾选实际合并的分卷组。
 

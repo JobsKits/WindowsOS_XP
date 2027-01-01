@@ -83,7 +83,7 @@ Jobs 当前仓库 Release 下载器（Windows）
 用法：双击同目录 CMD，或 PowerShell -File "<本脚本>" [-Help | -List]
 -Help  显示本说明，不联网、不写业务文件。
 -List  只读列出本仓所有已发布 Release 及附件；查询失败立即返回非零。
-普通模式需要 Windows 10+、PowerShell 5.1+、Git、fzf；不自动安装依赖。
+普通模式需要 Windows 10+、PowerShell 5.1+、fzf。普通运行会补装 Git 或升级至官方稳定版，-List 只用本机 Git。
 选择：方向键/搜索；Release 回车确认；单个附件 Enter 勾选、Space 确认；多个附件首行“全选”。
 全选行 Enter/Space 选择本次完整附件清单；真实附件 Enter 勾选、Space 确认，Ctrl-D 清空。
 搜索后只有一个真实附件时 Space 直接确认；全选操作后仍须最终下载确认。
@@ -99,7 +99,7 @@ function Confirm-ReleaseIntro {
     Write-ReleaseLog '━━━━━━━━━━ Jobs 当前仓库 Release 下载 ━━━━━━━━━━' Green
     Write-ReleaseLog "对象：$script:Owner/$script:Repository；只下载本仓发布的附件。" Green
     Write-ReleaseLog '影响：确认本版计划后创建 Releases，追加本仓本地排除规则；保留已有文件。' Green
-    Write-ReleaseLog '依赖：Windows 10+ / PowerShell 5.1+ / Git / fzf；不自动安装依赖或修改代理。' Green
+    Write-ReleaseLog '依赖：Windows 10+ / PowerShell 5.1+ / fzf。确认后自动补装 Git 或升级至官方稳定版，不修改代理。' Green
     Write-ReleaseLog '网络/HTTP错误自动退避重试至完成或 Ctrl+C；大小与可用 SHA256 均需通过。' Green
     Write-ReleaseLog '多卷 ISO 校验后进入合并选择；镜像所属版本不代表这些工具支持在 XP/2003/7/8.1 上运行。' Green
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { throw '普通下载需要交互终端；只读清单请传 -List。' }
@@ -174,7 +174,7 @@ function Assert-ReleaseRepository {
     Assert-ReleasePath $script:RepositoryRoot Directory
     Assert-ReleasePath (Join-Path $script:RepositoryRoot '.git')
     $command = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $command) { throw '缺少 Git；请安装 Git for Windows 后重开终端。' }
+    if (-not $command) { throw '未找到 Git。只读清单不安装软件，请先进入普通模式完成体检。' }
     $script:Git = $command.Source
     $actual = @(& $script:Git -C $script:RepositoryRoot rev-parse --show-toplevel 2>$null)
     if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or
@@ -907,6 +907,10 @@ function Invoke-CurrentRepositoryRelease {
     try {
         if (-not $List -and -not (Confirm-ReleaseIntro)) { Write-ReleaseLog '已取消；未执行下载。'; return }
         Initialize-ReleaseRuntime
+        if (-not $List) {
+            . (Join-Path $PSScriptRoot 'GitHealth.ps1')
+            Invoke-JobsWindowsGitHealth
+        }
         Assert-ReleaseRepository
         if (-not $List) { Assert-ReleaseSelector }
         if ($List) {

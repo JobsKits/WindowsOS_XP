@@ -22,7 +22,7 @@
 
 附件下载前另显示实际官方直链、目标路径与大小。
 
-需要 Windows 10 或更新版本、[**PowerShell**](https://learn.microsoft.com/powershell/) 5.1 或更新版本、[**Git**](https://git-scm.com/) 和 [**fzf**](https://formulae.brew.sh/formula/fzf)；仅检查依赖，不自动安装。网络与 JSON 使用系统 .NET 能力，无需 curl、jq 或额外解释器。镜像仓库名不代表本工具支持 XP、2003、7 或 8.1。
+需要 Windows 10 或更新版本、[**PowerShell**](https://learn.microsoft.com/powershell/) 5.1 或更新版本、[**Git**](https://git-scm.com/) 和 [**fzf**](https://formulae.brew.sh/formula/fzf)。确认进入普通模式后，[Git 体检](./GitHealth.ps1)会为 x64 或 ARM64 自动安装或更新到[官方稳定版](https://github.com/git-for-windows/git/releases/latest)，校验下载大小与 SHA-256，并在本进程复检。无法联网查版时仅可沿用健康版本，安装失败则停止。帮助和只读清单不安装软件，fzf 仍需自行准备。网络与 JSON 使用系统 .NET 能力，无需 curl、jq 或额外解释器。镜像仓库名不代表本工具支持 XP、2003、7 或 8.1。
 
 `.cmd` 只对本次原生 Windows PowerShell 子进程设置 `RemoteSigned`，适用于 Git 工作树中的本地脚本。组策略优先。保留下载文件的来源标记，若被策略阻止，请查看原始错误并使用管理员认可的分发入口。双击本目录 `.cmd` 或版本根同名快捷入口；也可在本目录的 PowerShell 中执行：
 
